@@ -1,0 +1,506 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>CH554 8ch リレー リズムシーケンサー</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --panel: #1e293b;
+      --border: #334155;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #3b82f6;
+      --active: #10b981;
+      --beat-hl: rgba(250, 204, 21, 0.15);
+    }
+    * { box-sizing: border-box; }
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      margin: 0;
+      padding: 1.5rem;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+    .container { width: 100%; max-width: 1100px; }
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 1rem;
+      background: var(--panel);
+      padding: 1rem 1.25rem;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      margin-bottom: 1rem;
+    }
+    h1 { font-size: 1.2rem; margin: 0; }
+    .transport {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+      flex-wrap: wrap;
+    }
+    button {
+      padding: 0.55rem 1rem;
+      font-size: 0.9rem;
+      font-weight: 600;
+      border: none;
+      border-radius: 6px;
+      cursor: pointer;
+      transition: opacity 0.15s, transform 0.05s;
+    }
+    button:active { transform: scale(0.97); }
+    button:disabled { opacity: 0.4; cursor: not-allowed; }
+    .btn-primary { background: var(--accent); color: #fff; }
+    .btn-play { background: var(--active); color: #064e3b; }
+    .btn-stop { background: #ef4444; color: #fff; }
+    .btn-sub { background: #334155; color: var(--text); }
+    .bpm-box {
+      display: flex;
+      align-items: center;
+      gap: 0.4rem;
+      background: #0f172a;
+      padding: 0.35rem 0.7rem;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+    }
+    input[type="number"], input[type="text"] {
+      background: #0f172a;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 0.3rem 0.4rem;
+      font-size: 0.9rem;
+    }
+    .sequencer {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 1rem;
+      overflow-x: auto;
+    }
+    .seq-row {
+      display: grid;
+      grid-template-columns: 230px repeat(16, minmax(34px, 1fr));
+      gap: 4px;
+      align-items: center;
+      margin-bottom: 6px;
+    }
+    .seq-header {
+      font-size: 0.75rem;
+      color: var(--muted);
+      text-align: center;
+      font-weight: bold;
+    }
+    .ch-meta {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding-right: 8px;
+    }
+    .trig-btn {
+      width: 54px;
+      padding: 0.45rem 0.3rem;
+      background: #334155;
+      color: #fff;
+      font-size: 0.85rem;
+    }
+    .trig-btn.firing {
+      background: var(--active);
+      color: #022c22;
+      box-shadow: 0 0 10px var(--active);
+    }
+    .ch-name { width: 72px; font-size: 0.8rem; }
+    .pulse-input { width: 56px; text-align: right; font-size: 0.8rem; }
+    .unit { font-size: 0.72rem; color: var(--muted); }
+    .step-cell {
+      aspect-ratio: 1 / 1.1;
+      border-radius: 5px;
+      background: #0f172a;
+      border: 1px solid #334155;
+      cursor: pointer;
+      padding: 0;
+    }
+    .step-cell:nth-child(4n + 2) { border-left: 2px solid #64748b; }
+    .step-cell.active {
+      background: var(--accent);
+      border-color: #93c5fd;
+    }
+    .step-cell.current {
+      outline: 2px solid #facc15;
+      background-color: var(--beat-hl);
+    }
+    .step-cell.active.current {
+      background: var(--active);
+      border-color: #fff;
+    }
+    .footer-tools {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 1rem;
+      margin-top: 1rem;
+    }
+    #status {
+      font-family: monospace;
+      font-size: 0.85rem;
+      color: var(--muted);
+    }
+    textarea {
+      width: 100%;
+      height: 70px;
+      margin-top: 0.75rem;
+      background: #0f172a;
+      color: #cbd5e1;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 0.5rem;
+      font-family: monospace;
+      font-size: 0.8rem;
+      display: none;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>CH554 8ch リレー パルス＆リズムシーケンサー</h1>
+      <div class="transport">
+        <button id="btnConnect" class="btn-primary">USB接続</button>
+        <div class="bpm-box">
+          <label for="bpmInput">BPM</label>
+          <input type="number" id="bpmInput" value="120" min="30" max="300" style="width: 60px;">
+        </div>
+        <button id="btnPlay" class="btn-play">▶ 再生</button>
+        <button id="btnStop" class="btn-stop" disabled>■ 停止</button>
+        <button id="btnPanic" class="btn-sub">全OFF</button>
+      </div>
+    </header>
+
+    <div class="sequencer" id="sequencerGrid"></div>
+
+    <div class="footer-tools">
+      <div id="status">ステータス: 未接続（画面上のテスト再生は未接続でも動作します）</div>
+      <div style="display: flex; gap: 0.5rem;">
+        <button id="btnPreset" class="btn-sub">サンプルビート読込</button>
+        <button id="btnClear" class="btn-sub">クリア</button>
+        <button id="btnToggleJson" class="btn-sub">JSON保存/読込</button>
+      </div>
+    </div>
+
+    <div id="jsonPanel" style="display:none; width:100%;">
+      <textarea id="jsonArea" style="display:block;" placeholder="ここにJSONパターンを貼り付けて「JSON適用」を押します"></textarea>
+      <div style="margin-top:0.4rem; display:flex; gap:0.5rem;">
+        <button id="btnExportJson" class="btn-sub">現在のパターンを書き出し</button>
+        <button id="btnImportJson" class="btn-primary">JSON適用</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const NUM_CH = 8;
+    const NUM_STEPS = 16;
+
+    let device = null;
+    let reportByteLength = 8;
+    let isPlaying = false;
+    let currentStep = 0;
+    let nextStepTime = 0;
+    let timerId = null;
+
+    // 送信キュー（同時発火時のパケット競合防止）
+    let sendQueue = Promise.resolve();
+    const offTimers = new Array(NUM_CH).fill(null);
+
+    // シーケンサーデータ
+    const channelNames = ['CH1 Kick', 'CH2 Snare', 'CH3 Hat-C', 'CH4 Hat-O', 'CH5 Tom1', 'CH6 Tom2', 'CH7 Perc1', 'CH8 Perc2'];
+    const pulseWidths = new Array(NUM_CH).fill(35); // デフォルト35ms
+    const grid = Array.from({ length: NUM_CH }, () => new Array(NUM_STEPS).fill(false));
+
+    const seqEl = document.getElementById('sequencerGrid');
+    const statusEl = document.getElementById('status');
+    const bpmInput = document.getElementById('bpmInput');
+    const btnPlay = document.getElementById('btnPlay');
+    const btnStop = document.getElementById('btnStop');
+
+    function setStatus(msg) {
+      statusEl.textContent = `ステータス: ${msg}`;
+    }
+
+    // LCUS HIDプロトコル送信キュー
+    function queueLcusCommand(channel, isOn) {
+      if (!device || !device.opened) return;
+      sendQueue = sendQueue.then(async () => {
+        if (!device || !device.opened) return;
+        const header = 0xA0;
+        const stateByte = isOn ? 0x01 : 0x00;
+        const checksum = (header + channel + stateByte) & 0xFF;
+
+        const payload = new Uint8Array(reportByteLength);
+        payload[0] = header;
+        payload[1] = channel;
+        payload[2] = stateByte;
+        payload[3] = checksum;
+
+        try {
+          await device.sendReport(0x00, payload);
+        } catch (err) {
+          console.error('HID Send Error:', err);
+        }
+      });
+    }
+
+    // パルス（ワンショット）発火処理
+    function triggerPulse(chIndex) {
+      const chNum = chIndex + 1;
+      const duration = Math.max(5, Math.min(2000, Number(pulseWidths[chIndex]) || 35));
+
+      // 既にONタイマーが動いている場合はリセットして再トリガー
+      if (offTimers[chIndex]) {
+        clearTimeout(offTimers[chIndex]);
+      }
+
+      queueLcusCommand(chNum, true);
+
+      // UIフィードバック点灯
+      const trigBtn = document.getElementById(`trig-${chIndex}`);
+      trigBtn?.classList.add('firing');
+
+      offTimers[chIndex] = setTimeout(() => {
+        queueLcusCommand(chNum, false);
+        trigBtn?.classList.remove('firing');
+        offTimers[chIndex] = null;
+      }, duration);
+    }
+
+    // UI構築
+    function buildUI() {
+      seqEl.innerHTML = '';
+
+      // ヘッダー行（ステップ番号）
+      const headerRow = document.createElement('div');
+      headerRow.className = 'seq-row';
+      headerRow.innerHTML = `<div class="seq-header" style="text-align:left; padding-left:4px;">CH / パルス幅(ms)</div>`;
+      for (let s = 0; s < NUM_STEPS; s++) {
+        const h = document.createElement('div');
+        h.className = 'seq-header';
+        h.textContent = s + 1;
+        headerRow.appendChild(h);
+      }
+      seqEl.appendChild(headerRow);
+
+      // 各チャンネル行
+      for (let c = 0; c < NUM_CH; c++) {
+        const row = document.createElement('div');
+        row.className = 'seq-row';
+
+        const meta = document.createElement('div');
+        meta.className = 'ch-meta';
+
+        const trigBtn = document.createElement('button');
+        trigBtn.className = 'trig-btn';
+        trigBtn.id = `trig-${c}`;
+        trigBtn.textContent = `CH ${c + 1}`;
+        trigBtn.title = `単発テスト (キー: ${c + 1})`;
+        trigBtn.onclick = () => triggerPulse(c);
+
+        const nameInput = document.createElement('input');
+        nameInput.type = 'text';
+        nameInput.className = 'ch-name';
+        nameInput.value = channelNames[c];
+        nameInput.onchange = (e) => { channelNames[c] = e.target.value; };
+
+        const pulseInput = document.createElement('input');
+        pulseInput.type = 'number';
+        pulseInput.className = 'pulse-input';
+        pulseInput.min = 5;
+        pulseInput.max = 2000;
+        pulseInput.value = pulseWidths[c];
+        pulseInput.onchange = (e) => { pulseWidths[c] = Number(e.target.value); };
+
+        const unit = document.createElement('span');
+        unit.className = 'unit';
+        unit.textContent = 'ms';
+
+        meta.append(trigBtn, nameInput, pulseInput, unit);
+        row.appendChild(meta);
+
+        for (let s = 0; s < NUM_STEPS; s++) {
+          const cell = document.createElement('button');
+          cell.className = 'step-cell';
+          cell.id = `cell-${c}-${s}`;
+          if (grid[c][s]) cell.classList.add('active');
+          cell.onclick = () => {
+            grid[c][s] = !grid[c][s];
+            cell.classList.toggle('active', grid[c][s]);
+          };
+          row.appendChild(cell);
+        }
+        seqEl.appendChild(row);
+      }
+    }
+
+    // シーケンサー再生エンジン（ドリフト補正）
+    function scheduler() {
+      const bpm = Math.max(30, Math.min(300, Number(bpmInput.value) || 120));
+      const stepIntervalMs = (60 / bpm / 4) * 1000; // 16分音符間隔
+      const now = performance.now();
+
+      if (now >= nextStepTime) {
+        // ステップ表示更新
+        document.querySelectorAll('.step-cell.current').forEach(el => el.classList.remove('current'));
+        for (let c = 0; c < NUM_CH; c++) {
+          document.getElementById(`cell-${c}-${currentStep}`)?.classList.add('current');
+          if (grid[c][currentStep]) {
+            triggerPulse(c);
+          }
+        }
+
+        currentStep = (currentStep + 1) % NUM_STEPS;
+        nextStepTime += stepIntervalMs;
+        // スリープ復帰等で大きく遅れた場合の補正
+        if (nextStepTime < now) nextStepTime = now + stepIntervalMs;
+      }
+
+      if (isPlaying) {
+        timerId = setTimeout(scheduler, 5);
+      }
+    }
+
+    btnPlay.onclick = () => {
+      if (isPlaying) return;
+      isPlaying = true;
+      currentStep = 0;
+      nextStepTime = performance.now();
+      btnPlay.disabled = true;
+      btnStop.disabled = false;
+      scheduler();
+    };
+
+    btnStop.onclick = () => {
+      isPlaying = false;
+      clearTimeout(timerId);
+      btnPlay.disabled = false;
+      btnStop.disabled = true;
+      document.querySelectorAll('.step-cell.current').forEach(el => el.classList.remove('current'));
+    };
+
+    // 全OFF（緊急停止）
+    document.getElementById('btnPanic').onclick = () => {
+      for (let c = 0; c < NUM_CH; c++) {
+        if (offTimers[c]) {
+          clearTimeout(offTimers[c]);
+          offTimers[c] = null;
+        }
+        document.getElementById(`trig-${c}`)?.classList.remove('firing');
+        queueLcusCommand(c + 1, false);
+      }
+      setStatus('全チャンネル OFF 送信完了');
+    };
+
+    // キーボードショートカット (1〜8キーで単発トリガー、Spaceで再生/停止)
+    window.addEventListener('keydown', (e) => {
+      if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+      if (e.key >= '1' && e.key <= '8') {
+        triggerPulse(Number(e.key) - 1);
+      } else if (e.code === 'Space') {
+        e.preventDefault();
+        isPlaying ? btnStop.click() : btnPlay.click();
+      }
+    });
+
+    // サンプルビート読込
+    document.getElementById('btnPreset').onclick = () => {
+      for (let c = 0; c < NUM_CH; c++) grid[c].fill(false);
+      // 8ビート風基本パターン
+      [0, 6, 8, 14].forEach(s => grid[0][s] = true); // CH1
+      [4, 12].forEach(s => grid[1][s] = true);       // CH2
+      [0, 2, 4, 6, 8, 10, 12, 14].forEach(s => grid[2][s] = true); // CH3
+      [15].forEach(s => grid[3][s] = true);          // CH4
+      buildUI();
+    };
+
+    document.getElementById('btnClear').onclick = () => {
+      for (let c = 0; c < NUM_CH; c++) grid[c].fill(false);
+      buildUI();
+    };
+
+    // JSONエクスポート / インポート
+    document.getElementById('btnToggleJson').onclick = () => {
+      const panel = document.getElementById('jsonPanel');
+      panel.style.display = panel.style.display === 'none' ? 'block' : 'none';
+    };
+
+    document.getElementById('btnExportJson').onclick = () => {
+      const data = {
+        bpm: Number(bpmInput.value),
+        channelNames,
+        pulseWidths,
+        pattern: grid.map(row => row.map(v => v ? 1 : 0))
+      };
+      document.getElementById('jsonArea').value = JSON.stringify(data, null, 2);
+    };
+
+    document.getElementById('btnImportJson').onclick = () => {
+      try {
+        const data = JSON.parse(document.getElementById('jsonArea').value);
+        if (data.bpm) bpmInput.value = data.bpm;
+        if (Array.isArray(data.channelNames)) {
+          data.channelNames.forEach((n, i) => { if (i < NUM_CH) channelNames[i] = n; });
+        }
+        if (Array.isArray(data.pulseWidths)) {
+          data.pulseWidths.forEach((p, i) => { if (i < NUM_CH) pulseWidths[i] = Number(p); });
+        }
+        if (Array.isArray(data.pattern)) {
+          data.pattern.forEach((row, c) => {
+            if (c < NUM_CH && Array.isArray(row)) {
+              row.forEach((val, s) => { if (s < NUM_STEPS) grid[c][s] = Boolean(val); });
+            }
+          });
+        }
+        buildUI();
+        setStatus('JSONパターンを適用しました');
+      } catch (e) {
+        setStatus(`JSON読込エラー: ${e.message}`);
+      }
+    };
+
+    // WebHID接続
+    document.getElementById('btnConnect').onclick = async () => {
+      try {
+        const devices = await navigator.hid.requestDevice({
+          filters: [{ vendorId: 0x5131, productId: 0x2007 }]
+        });
+        if (!devices.length) return;
+        device = devices[0];
+        if (!device.opened) await device.open();
+
+        const outReport = device.collections[0]?.outputReports?.[0];
+        if (outReport?.items?.length > 0) {
+          const totalBits = outReport.items.reduce((sum, item) => sum + (item.reportSize * item.reportCount), 0);
+          if (totalBits > 0) reportByteLength = Math.ceil(totalBits / 8);
+        }
+        setStatus(`接続完了 (VID:0x5131 PID:0x2007 / Report長: ${reportByteLength} bytes)`);
+      } catch (err) {
+        setStatus(`接続エラー: ${err.message}`);
+      }
+    };
+
+    navigator.hid?.addEventListener('disconnect', (e) => {
+      if (device && e.device === device) {
+        device = null;
+        setStatus('デバイスが切断されました');
+      }
+    });
+
+    buildUI();
+  </script>
+</body>
+</html>
