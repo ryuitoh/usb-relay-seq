@@ -1,9 +1,10 @@
+// ポリリズムシーケンサー
 <!DOCTYPE html>
 <html lang="ja">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>CH554 8ch リレー リズムシーケンサー</title>
+  <title>CH554 8ch リレー 32ステップ・ポリリズムシーケンサー</title>
   <style>
     :root {
       --bg: #0f172a;
@@ -13,7 +14,7 @@
       --muted: #94a3b8;
       --accent: #3b82f6;
       --active: #10b981;
-      --beat-hl: rgba(250, 204, 21, 0.15);
+      --beat-hl: rgba(250, 204, 21, 0.18);
     }
     * { box-sizing: border-box; }
     body {
@@ -21,34 +22,34 @@
       background: var(--bg);
       color: var(--text);
       margin: 0;
-      padding: 1.5rem;
+      padding: 1.25rem;
       display: flex;
       flex-direction: column;
       align-items: center;
     }
-    .container { width: 100%; max-width: 1100px; }
+    .container { width: 100%; max-width: 1380px; }
     header {
       display: flex;
       justify-content: space-between;
       align-items: center;
       flex-wrap: wrap;
-      gap: 1rem;
+      gap: 0.75rem;
       background: var(--panel);
-      padding: 1rem 1.25rem;
+      padding: 0.85rem 1.2rem;
       border-radius: 10px;
       border: 1px solid var(--border);
       margin-bottom: 1rem;
     }
-    h1 { font-size: 1.2rem; margin: 0; }
+    h1 { font-size: 1.15rem; margin: 0; }
     .transport {
       display: flex;
       align-items: center;
-      gap: 0.75rem;
+      gap: 0.65rem;
       flex-wrap: wrap;
     }
     button {
-      padding: 0.55rem 1rem;
-      font-size: 0.9rem;
+      padding: 0.5rem 0.9rem;
+      font-size: 0.85rem;
       font-weight: 600;
       border: none;
       border-radius: 6px;
@@ -66,68 +67,82 @@
       align-items: center;
       gap: 0.4rem;
       background: #0f172a;
-      padding: 0.35rem 0.7rem;
+      padding: 0.3rem 0.65rem;
       border-radius: 6px;
       border: 1px solid var(--border);
+      font-size: 0.85rem;
     }
     input[type="number"], input[type="text"] {
       background: #0f172a;
       color: var(--text);
       border: 1px solid var(--border);
       border-radius: 4px;
-      padding: 0.3rem 0.4rem;
-      font-size: 0.9rem;
+      padding: 0.25rem 0.35rem;
+      font-size: 0.8rem;
     }
     .sequencer {
       background: var(--panel);
       border: 1px solid var(--border);
       border-radius: 10px;
-      padding: 1rem;
+      padding: 0.85rem;
       overflow-x: auto;
     }
     .seq-row {
       display: grid;
-      grid-template-columns: 230px repeat(16, minmax(34px, 1fr));
-      gap: 4px;
+      grid-template-columns: 275px repeat(32, minmax(22px, 1fr));
+      gap: 3px;
       align-items: center;
-      margin-bottom: 6px;
+      margin-bottom: 5px;
     }
     .seq-header {
-      font-size: 0.75rem;
+      font-size: 0.7rem;
       color: var(--muted);
       text-align: center;
       font-weight: bold;
+      user-select: none;
     }
+    .seq-header.bar2 { color: #93c5fd; }
     .ch-meta {
       display: flex;
       align-items: center;
-      gap: 6px;
-      padding-right: 8px;
+      gap: 5px;
+      padding-right: 6px;
     }
     .trig-btn {
-      width: 54px;
-      padding: 0.45rem 0.3rem;
+      width: 46px;
+      padding: 0.4rem 0.2rem;
       background: #334155;
       color: #fff;
-      font-size: 0.85rem;
+      font-size: 0.8rem;
+      flex-shrink: 0;
     }
     .trig-btn.firing {
       background: var(--active);
       color: #022c22;
       box-shadow: 0 0 10px var(--active);
     }
-    .ch-name { width: 72px; font-size: 0.8rem; }
-    .pulse-input { width: 56px; text-align: right; font-size: 0.8rem; }
-    .unit { font-size: 0.72rem; color: var(--muted); }
+    .ch-name { width: 66px; }
+    .num-input { width: 46px; text-align: right; }
+    .len-input { width: 42px; text-align: right; border-color: #475569; color: #fde047; }
+    .unit { font-size: 0.68rem; color: var(--muted); }
     .step-cell {
-      aspect-ratio: 1 / 1.1;
-      border-radius: 5px;
+      height: 30px;
+      border-radius: 4px;
       background: #0f172a;
       border: 1px solid #334155;
       cursor: pointer;
       padding: 0;
+      position: relative;
     }
+    /* 4ステップ(1拍)ごとの区切り */
     .step-cell:nth-child(4n + 2) { border-left: 2px solid #64748b; }
+    /* 17ステップ目(2小節目)の強調区切り */
+    .step-cell:nth-child(18) { border-left: 2px solid #3b82f6; }
+    /* チャンネルのループ長を超えたステップ */
+    .step-cell.out-of-loop {
+      opacity: 0.25;
+      background: #020617;
+    }
     .step-cell.active {
       background: var(--accent);
       border-color: #93c5fd;
@@ -135,6 +150,7 @@
     .step-cell.current {
       outline: 2px solid #facc15;
       background-color: var(--beat-hl);
+      z-index: 1;
     }
     .step-cell.active.current {
       background: var(--active);
@@ -145,38 +161,37 @@
       justify-content: space-between;
       align-items: center;
       flex-wrap: wrap;
-      gap: 1rem;
-      margin-top: 1rem;
+      gap: 0.75rem;
+      margin-top: 0.85rem;
     }
     #status {
       font-family: monospace;
-      font-size: 0.85rem;
+      font-size: 0.82rem;
       color: var(--muted);
     }
     textarea {
       width: 100%;
-      height: 70px;
-      margin-top: 0.75rem;
+      height: 85px;
+      margin-top: 0.65rem;
       background: #0f172a;
       color: #cbd5e1;
       border: 1px solid var(--border);
       border-radius: 6px;
       padding: 0.5rem;
       font-family: monospace;
-      font-size: 0.8rem;
-      display: none;
+      font-size: 0.78rem;
     }
   </style>
 </head>
 <body>
   <div class="container">
     <header>
-      <h1>CH554 8ch リレー パルス＆リズムシーケンサー</h1>
+      <h1>CH554 8ch リレー 32ステップ・ポリリズムシーケンサー</h1>
       <div class="transport">
         <button id="btnConnect" class="btn-primary">USB接続</button>
         <div class="bpm-box">
           <label for="bpmInput">BPM</label>
-          <input type="number" id="bpmInput" value="120" min="30" max="300" style="width: 60px;">
+          <input type="number" id="bpmInput" value="125" min="30" max="300" style="width: 55px;">
         </div>
         <button id="btnPlay" class="btn-play">▶ 再生</button>
         <button id="btnStop" class="btn-stop" disabled>■ 停止</button>
@@ -188,15 +203,16 @@
 
     <div class="footer-tools">
       <div id="status">ステータス: 未接続（画面上のテスト再生は未接続でも動作します）</div>
-      <div style="display: flex; gap: 0.5rem;">
-        <button id="btnPreset" class="btn-sub">サンプルビート読込</button>
+      <div style="display: flex; gap: 0.45rem; flex-wrap: wrap;">
+        <button id="btnPresetPoly" class="btn-sub">ポリリズムサンプル読込</button>
+        <button id="btnResetLen" class="btn-sub">全CH 16歩に揃える</button>
         <button id="btnClear" class="btn-sub">クリア</button>
         <button id="btnToggleJson" class="btn-sub">JSON保存/読込</button>
       </div>
     </div>
 
     <div id="jsonPanel" style="display:none; width:100%;">
-      <textarea id="jsonArea" style="display:block;" placeholder="ここにJSONパターンを貼り付けて「JSON適用」を押します"></textarea>
+      <textarea id="jsonArea" placeholder="ここにJSONパターンを貼り付けて「JSON適用」を押します"></textarea>
       <div style="margin-top:0.4rem; display:flex; gap:0.5rem;">
         <button id="btnExportJson" class="btn-sub">現在のパターンを書き出し</button>
         <button id="btnImportJson" class="btn-primary">JSON適用</button>
@@ -206,23 +222,23 @@
 
   <script>
     const NUM_CH = 8;
-    const NUM_STEPS = 16;
+    const MAX_STEPS = 32;
 
     let device = null;
     let reportByteLength = 8;
     let isPlaying = false;
-    let currentStep = 0;
+    let globalTick = 0; // 累積クロックカウンタ（ポリリズム計算用）
     let nextStepTime = 0;
     let timerId = null;
 
-    // 送信キュー（同時発火時のパケット競合防止）
     let sendQueue = Promise.resolve();
     const offTimers = new Array(NUM_CH).fill(null);
 
     // シーケンサーデータ
-    const channelNames = ['CH1 Kick', 'CH2 Snare', 'CH3 Hat-C', 'CH4 Hat-O', 'CH5 Tom1', 'CH6 Tom2', 'CH7 Perc1', 'CH8 Perc2'];
-    const pulseWidths = new Array(NUM_CH).fill(35); // デフォルト35ms
-    const grid = Array.from({ length: NUM_CH }, () => new Array(NUM_STEPS).fill(false));
+    const channelNames = ['CH1 Kick', 'CH2 Snare', 'CH3 Hat', 'CH4 Poly7', 'CH5 Poly5', 'CH6 Tom1', 'CH7 Tom2', 'CH8 Perc'];
+    const pulseWidths = new Array(NUM_CH).fill(35);
+    const channelLengths = new Array(NUM_CH).fill(16); // チャンネルごとのループ長 (1〜32)
+    const grid = Array.from({ length: NUM_CH }, () => new Array(MAX_STEPS).fill(false));
 
     const seqEl = document.getElementById('sequencerGrid');
     const statusEl = document.getElementById('status');
@@ -234,7 +250,7 @@
       statusEl.textContent = `ステータス: ${msg}`;
     }
 
-    // LCUS HIDプロトコル送信キュー
+    // LCUS HIDプロトコル送信キュー (VID: 0x5131, PID: 0x2007)
     function queueLcusCommand(channel, isOn) {
       if (!device || !device.opened) return;
       sendQueue = sendQueue.then(async () => {
@@ -262,14 +278,12 @@
       const chNum = chIndex + 1;
       const duration = Math.max(5, Math.min(2000, Number(pulseWidths[chIndex]) || 35));
 
-      // 既にONタイマーが動いている場合はリセットして再トリガー
       if (offTimers[chIndex]) {
         clearTimeout(offTimers[chIndex]);
       }
 
       queueLcusCommand(chNum, true);
 
-      // UIフィードバック点灯
       const trigBtn = document.getElementById(`trig-${chIndex}`);
       trigBtn?.classList.add('firing');
 
@@ -280,17 +294,28 @@
       }, duration);
     }
 
+    // ループ範囲外の視覚表示を更新
+    function updateLoopBoundaries(chIndex) {
+      const len = channelLengths[chIndex];
+      for (let s = 0; s < MAX_STEPS; s++) {
+        const cell = document.getElementById(`cell-${chIndex}-${s}`);
+        if (cell) {
+          cell.classList.toggle('out-of-loop', s >= len);
+        }
+      }
+    }
+
     // UI構築
     function buildUI() {
       seqEl.innerHTML = '';
 
-      // ヘッダー行（ステップ番号）
+      // ヘッダー行（1〜32ステップ番号）
       const headerRow = document.createElement('div');
       headerRow.className = 'seq-row';
-      headerRow.innerHTML = `<div class="seq-header" style="text-align:left; padding-left:4px;">CH / パルス幅(ms)</div>`;
-      for (let s = 0; s < NUM_STEPS; s++) {
+      headerRow.innerHTML = `<div class="seq-header" style="text-align:left; padding-left:4px;">CH / 名称 / パルス幅 / 歩数</div>`;
+      for (let s = 0; s < MAX_STEPS; s++) {
         const h = document.createElement('div');
-        h.className = 'seq-header';
+        h.className = 'seq-header' + (s >= 16 ? ' bar2' : '');
         h.textContent = s + 1;
         headerRow.appendChild(h);
       }
@@ -307,7 +332,7 @@
         const trigBtn = document.createElement('button');
         trigBtn.className = 'trig-btn';
         trigBtn.id = `trig-${c}`;
-        trigBtn.textContent = `CH ${c + 1}`;
+        trigBtn.textContent = `CH${c + 1}`;
         trigBtn.title = `単発テスト (キー: ${c + 1})`;
         trigBtn.onclick = () => triggerPulse(c);
 
@@ -319,24 +344,44 @@
 
         const pulseInput = document.createElement('input');
         pulseInput.type = 'number';
-        pulseInput.className = 'pulse-input';
+        pulseInput.className = 'num-input';
         pulseInput.min = 5;
         pulseInput.max = 2000;
         pulseInput.value = pulseWidths[c];
+        pulseInput.title = 'パルス幅 (ms)';
         pulseInput.onchange = (e) => { pulseWidths[c] = Number(e.target.value); };
 
-        const unit = document.createElement('span');
-        unit.className = 'unit';
-        unit.textContent = 'ms';
+        const unitMs = document.createElement('span');
+        unitMs.className = 'unit';
+        unitMs.textContent = 'ms';
 
-        meta.append(trigBtn, nameInput, pulseInput, unit);
+        const lenInput = document.createElement('input');
+        lenInput.type = 'number';
+        lenInput.className = 'len-input';
+        lenInput.min = 1;
+        lenInput.max = MAX_STEPS;
+        lenInput.value = channelLengths[c];
+        lenInput.title = 'ループステップ数 (1〜32)';
+        lenInput.onchange = (e) => {
+          const val = Math.max(1, Math.min(MAX_STEPS, Number(e.target.value) || 16));
+          e.target.value = val;
+          channelLengths[c] = val;
+          updateLoopBoundaries(c);
+        };
+
+        const unitSt = document.createElement('span');
+        unitSt.className = 'unit';
+        unitSt.textContent = '歩';
+
+        meta.append(trigBtn, nameInput, pulseInput, unitMs, lenInput, unitSt);
         row.appendChild(meta);
 
-        for (let s = 0; s < NUM_STEPS; s++) {
+        for (let s = 0; s < MAX_STEPS; s++) {
           const cell = document.createElement('button');
           cell.className = 'step-cell';
           cell.id = `cell-${c}-${s}`;
           if (grid[c][s]) cell.classList.add('active');
+          if (s >= channelLengths[c]) cell.classList.add('out-of-loop');
           cell.onclick = () => {
             grid[c][s] = !grid[c][s];
             cell.classList.toggle('active', grid[c][s]);
@@ -347,25 +392,27 @@
       }
     }
 
-    // シーケンサー再生エンジン（ドリフト補正）
+    // ポリリズム対応スケジューラ（各チャンネル独立した剰余ステップで進行）
     function scheduler() {
-      const bpm = Math.max(30, Math.min(300, Number(bpmInput.value) || 120));
-      const stepIntervalMs = (60 / bpm / 4) * 1000; // 16分音符間隔
+      const bpm = Math.max(30, Math.min(300, Number(bpmInput.value) || 125));
+      const stepIntervalMs = (60 / bpm / 4) * 1000; // 16分音符基準
       const now = performance.now();
 
       if (now >= nextStepTime) {
-        // ステップ表示更新
         document.querySelectorAll('.step-cell.current').forEach(el => el.classList.remove('current'));
+
         for (let c = 0; c < NUM_CH; c++) {
-          document.getElementById(`cell-${c}-${currentStep}`)?.classList.add('current');
-          if (grid[c][currentStep]) {
+          const len = channelLengths[c] || 16;
+          const chStep = globalTick % len; // チャンネル固有の現在ステップ
+          document.getElementById(`cell-${c}-${chStep}`)?.classList.add('current');
+
+          if (grid[c][chStep]) {
             triggerPulse(c);
           }
         }
 
-        currentStep = (currentStep + 1) % NUM_STEPS;
+        globalTick++;
         nextStepTime += stepIntervalMs;
-        // スリープ復帰等で大きく遅れた場合の補正
         if (nextStepTime < now) nextStepTime = now + stepIntervalMs;
       }
 
@@ -377,7 +424,7 @@
     btnPlay.onclick = () => {
       if (isPlaying) return;
       isPlaying = true;
-      currentStep = 0;
+      globalTick = 0;
       nextStepTime = performance.now();
       btnPlay.disabled = true;
       btnStop.disabled = false;
@@ -405,7 +452,7 @@
       setStatus('全チャンネル OFF 送信完了');
     };
 
-    // キーボードショートカット (1〜8キーで単発トリガー、Spaceで再生/停止)
+    // キーボードショートカット
     window.addEventListener('keydown', (e) => {
       if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
       if (e.key >= '1' && e.key <= '8') {
@@ -416,14 +463,32 @@
       }
     });
 
-    // サンプルビート読込
-    document.getElementById('btnPreset').onclick = () => {
+    // ポリリズムサンプル読込 (16 / 12 / 7 / 5 歩の複合ループ)
+    document.getElementById('btnPresetPoly').onclick = () => {
       for (let c = 0; c < NUM_CH; c++) grid[c].fill(false);
-      // 8ビート風基本パターン
-      [0, 6, 8, 14].forEach(s => grid[0][s] = true); // CH1
-      [4, 12].forEach(s => grid[1][s] = true);       // CH2
-      [0, 2, 4, 6, 8, 10, 12, 14].forEach(s => grid[2][s] = true); // CH3
-      [15].forEach(s => grid[3][s] = true);          // CH4
+
+      // CH1: 16歩 (4つ打ちベース)
+      channelLengths[0] = 16;
+      [0, 4, 8, 12].forEach(s => grid[0][s] = true);
+
+      // CH2: 12歩 (3拍子系スネア)
+      channelLengths[1] = 12;
+      [3, 9].forEach(s => grid[1][s] = true);
+
+      // CH3: 7歩 (変拍子ハイハット)
+      channelLengths[2] = 7;
+      [0, 2, 4, 5].forEach(s => grid[2][s] = true);
+
+      // CH4: 5歩 (ポリリズムアクセント)
+      channelLengths[3] = 5;
+      [0, 3].forEach(s => grid[3][s] = true);
+
+      buildUI();
+      setStatus('ポリリズムサンプル (16 / 12 / 7 / 5 歩) を読み込みました');
+    };
+
+    document.getElementById('btnResetLen').onclick = () => {
+      channelLengths.fill(16);
       buildUI();
     };
 
@@ -443,6 +508,7 @@
         bpm: Number(bpmInput.value),
         channelNames,
         pulseWidths,
+        channelLengths,
         pattern: grid.map(row => row.map(v => v ? 1 : 0))
       };
       document.getElementById('jsonArea').value = JSON.stringify(data, null, 2);
@@ -458,10 +524,16 @@
         if (Array.isArray(data.pulseWidths)) {
           data.pulseWidths.forEach((p, i) => { if (i < NUM_CH) pulseWidths[i] = Number(p); });
         }
+        if (Array.isArray(data.channelLengths)) {
+          data.channelLengths.forEach((l, i) => {
+            if (i < NUM_CH) channelLengths[i] = Math.max(1, Math.min(MAX_STEPS, Number(l) || 16));
+          });
+        }
         if (Array.isArray(data.pattern)) {
           data.pattern.forEach((row, c) => {
             if (c < NUM_CH && Array.isArray(row)) {
-              row.forEach((val, s) => { if (s < NUM_STEPS) grid[c][s] = Boolean(val); });
+              grid[c].fill(false);
+              row.forEach((val, s) => { if (s < MAX_STEPS) grid[c][s] = Boolean(val); });
             }
           });
         }
