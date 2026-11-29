@@ -548,7 +548,7 @@
     document.getElementById('btnConnect').onclick = async () => {
       try {
         const devices = await navigator.hid.requestDevice({
-          filters: [{ vendorId: 0x5131, productId: 0x2007 }]
+          filters: []
         });
         if (!devices.length) return;
         device = devices[0];
